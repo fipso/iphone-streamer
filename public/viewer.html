@@ -607,7 +607,7 @@ zoomSlider.addEventListener('input', () => {
 
 // ── Lens UI ───────────────────────────────────────────────
 function updateLensUI(settings) {
-  if (!settings.lenses || settings.count < 2) {
+  if (!settings.lenses || settings.lenses.length < 2) {
     lensSection.style.display = 'none';
     return;
   }
@@ -615,15 +615,17 @@ function updateLensUI(settings) {
   lensSection.style.display = 'block';
   lensGrid.innerHTML = '';
 
-  const lensLabels = ['Ultra Wide', 'Wide', 'Telephoto', 'Telephoto 3×', 'Telephoto 5×'];
-  const lensZooms = ['0.5×', '1×', '2×', '3×', '5×'];
+  // Active = first entry classified as 'wide', fall back to index 0.
+  let activeIdx = settings.lenses.findIndex((l) => l.kind === 'wide');
+  if (activeIdx < 0) activeIdx = 0;
 
   settings.lenses.forEach((lens, i) => {
     const card = document.createElement('div');
-    card.className = 'lens-card' + (i === 1 ? ' active' : '');
+    card.className = 'lens-card' + (i === activeIdx ? ' active' : '');
+    const zoomBit = lens.zoomFactor ? `${lens.zoomFactor} · ` : '';
     card.innerHTML = `
-      <div class="lens-name">${lensLabels[i] || lens.label}</div>
-      <div class="lens-desc">${lensZooms[i] || ''} · Camera ${i + 1}</div>
+      <div class="lens-name">${lens.displayLabel || `Camera ${i + 1}`}</div>
+      <div class="lens-desc">${zoomBit}Camera ${i + 1}</div>
     `;
     card.onclick = () => {
       sdk.switchLens(i);

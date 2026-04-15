@@ -534,26 +534,72 @@ function updateZoomDisplay() {
 
 // ── Lens Detection & Switching ────────────────────────────
 
+// Parse an iOS camera label into a physical-lens category.
+// iOS exposes labels like "Back Ultra Wide Camera", "Back Telephoto Camera",
+// "Front Camera", "Back Dual Camera" (virtual/auto-switching), etc.
+function classifyCameraLabel(label) {
+  const l = (label || '').toLowerCase();
+  if (/front|facetime|truedepth|selfie/.test(l))
+    return { kind: 'front', displayLabel: 'Front', zoomFactor: null };
+  if (/dual|triple|composite/.test(l))
+    return { kind: 'composite', displayLabel: 'Auto', zoomFactor: null };
+  if (/ultra\s*wide/.test(l))
+    return { kind: 'ultraWide', displayLabel: 'Ultra Wide', zoomFactor: '0.5×' };
+  if (/tele(photo)?/.test(l))
+    return { kind: 'tele', displayLabel: 'Telephoto', zoomFactor: 'Tele' };
+  if (/back/.test(l))
+    return { kind: 'wide', displayLabel: 'Wide', zoomFactor: '1×' };
+  return { kind: 'unknown', displayLabel: label || 'Camera', zoomFactor: null };
+}
+
 async function detectLenses() {
   try {
     const devices = await navigator.mediaDevices.enumerateDevices();
-    const cameras = devices.filter(d => d.kind === 'videoinput');
+    const cameras = devices.filter((d) => d.kind === 'videoinput');
 
-    availableLenses = cameras.map((cam, i) => ({
-      deviceId: cam.deviceId,
-      label: cam.label || `Camera ${i + 1}`,
-      index: i
-    }));
+    // Classify and drop front cameras. iOS enumerates them alongside rear
+    // cameras and a positional mapping would let the "0.5×" button point at
+    // the selfie camera.
+    let classified = cameras
+      .map((cam) => ({
+        deviceId: cam.deviceId,
+        rawLabel: cam.label,
+        ...classifyCameraLabel(cam.label),
+      }))
+      .filter((c) => c.kind !== 'front');
 
-    // Build lens buttons
+    // Drop virtual composites ("Back Dual Camera", "Back Triple Camera") if
+    // at least one individual physical lens was detected — composites
+    // auto-switch internally and aren't useful for manual lens control.
+    const physicals = classified.filter((c) => c.kind !== 'composite');
+    if (physicals.length > 0) classified = physicals;
+
+    // Stable sort: ultraWide → wide → tele → unknown → composite.
+    const order = { ultraWide: 0, wide: 1, tele: 2, unknown: 3, composite: 4 };
+    classified.sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9));
+
+    // Non-iOS fallback: if labels were empty and everything is 'unknown',
+    // generate generic names so buttons still work.
+    if (classified.length > 1 && classified.every((c) => c.kind === 'unknown')) {
+      classified.forEach((c, i) => {
+        c.displayLabel = `Cam ${i + 1}`;
+        c.zoomFactor = `${i + 1}`;
+      });
+    }
+
+    availableLenses = classified.map((c, i) => ({ ...c, index: i }));
+
+    // Build lens buttons. Active default = first 'wide' entry, else index 0.
     lensRow.innerHTML = '';
     if (availableLenses.length > 1) {
-      // Typical iPhone: ultra-wide (0.5×), wide (1×), telephoto (2× or 3×)
-      const labels = ['0.5×', '1×', '2×', '3×', '5×'];
+      const defaultIdx = Math.max(
+        0,
+        availableLenses.findIndex((l) => l.kind === 'wide')
+      );
       availableLenses.forEach((lens, i) => {
         const btn = document.createElement('button');
-        btn.className = 'lens-btn' + (i === 0 ? '' : i === 1 ? ' active' : '');
-        btn.textContent = labels[i] || `${i}`;
+        btn.className = 'lens-btn' + (i === defaultIdx ? ' active' : '');
+        btn.textContent = lens.zoomFactor || lens.displayLabel;
         btn.onclick = () => switchLens(lens.deviceId, i);
         lensRow.appendChild(btn);
       });
@@ -561,11 +607,13 @@ async function detectLenses() {
 
     sendToWs({
       type: 'camera-settings',
-      lenses: availableLenses.map((l, i) => ({
-        index: i,
-        label: l.label
+      lenses: availableLenses.map((l) => ({
+        index: l.index,
+        kind: l.kind,
+        displayLabel: l.displayLabel,
+        zoomFactor: l.zoomFactor,
       })),
-      count: availableLenses.length
+      count: availableLenses.length,
     });
   } catch (e) {
     console.warn('Lens detection failed:', e);
