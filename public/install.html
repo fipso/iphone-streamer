@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Install Certificate — iPhone Streamer</title>
+<style>
+  :root {
+    --bg: #0a0a0c;
+    --surface: #131318;
+    --surface2: #1a1a22;
+    --border: #2a2a35;
+    --text: #e8e8ed;
+    --text2: #8888a0;
+    --accent: #ffcc00;
+    --accent-dim: rgba(255,204,0,0.15);
+    --green: #30d158;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    background: var(--bg); color: var(--text); min-height: 100%;
+    font-family: -apple-system, BlinkMacSystemFont, 'Outfit', sans-serif;
+    line-height: 1.55; -webkit-font-smoothing: antialiased;
+  }
+  main {
+    max-width: 560px; margin: 0 auto; padding: 48px 20px 80px;
+  }
+  h1 {
+    font-size: 26px; font-weight: 700; letter-spacing: -0.4px;
+    margin-bottom: 6px;
+  }
+  .sub {
+    color: var(--text2); font-size: 14px; margin-bottom: 32px;
+  }
+  .download {
+    display: block; width: 100%;
+    background: var(--accent); color: #000;
+    text-align: center; text-decoration: none;
+    padding: 18px 20px; border-radius: 14px;
+    font-size: 17px; font-weight: 700;
+    box-shadow: 0 6px 20px rgba(255,204,0,0.25);
+    transition: transform 0.12s;
+  }
+  .download:active { transform: scale(0.98); }
+  .download small {
+    display: block; font-size: 12px; font-weight: 500;
+    color: rgba(0,0,0,0.65); margin-top: 4px;
+  }
+
+  .steps {
+    list-style: none; counter-reset: step;
+    margin-top: 36px;
+  }
+  .steps li {
+    counter-increment: step;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; padding: 16px 18px 16px 56px;
+    position: relative; margin-bottom: 10px;
+    font-size: 14px;
+  }
+  .steps li::before {
+    content: counter(step);
+    position: absolute; left: 16px; top: 14px;
+    width: 28px; height: 28px; border-radius: 50%;
+    background: var(--accent-dim); color: var(--accent);
+    font-weight: 700; font-size: 13px;
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+  }
+  .steps li b {
+    color: var(--accent); font-weight: 600;
+  }
+  .steps code {
+    background: var(--surface2); padding: 1px 6px;
+    border-radius: 4px; font-size: 12px;
+    font-family: ui-monospace, Menlo, monospace;
+  }
+
+  .note {
+    margin-top: 28px; padding: 14px 16px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+    border-radius: 10px; font-size: 13px; color: var(--text2);
+  }
+  .note b { color: var(--text); }
+
+  .links {
+    margin-top: 28px; display: flex; gap: 10px; flex-wrap: wrap;
+  }
+  .links a {
+    flex: 1; min-width: 140px;
+    text-align: center; background: var(--surface2);
+    border: 1px solid var(--border); color: var(--text);
+    text-decoration: none; padding: 12px; border-radius: 10px;
+    font-size: 13px; font-weight: 600;
+  }
+  .links a:hover { border-color: var(--accent); color: var(--accent); }
+
+  .fingerprint {
+    margin-top: 20px; padding: 12px 14px;
+    background: var(--surface2); border-radius: 8px;
+    font-family: ui-monospace, Menlo, monospace; font-size: 11px;
+    color: var(--text2); word-break: break-all;
+    border: 1px dashed var(--border);
+  }
+  .fingerprint b { color: var(--text); display: block; margin-bottom: 4px;
+    font-family: -apple-system, sans-serif; font-size: 11px;
+    text-transform: uppercase; letter-spacing: 1px;
+  }
+</style>
+</head>
+<body>
+
+<main>
+  <h1>Install TLS Certificate</h1>
+  <p class="sub">
+    Required for iOS to let <code>camera.html</code> use the rear camera over the LAN.
+    Older iPhones reject self-signed certs for WebSockets until you trust the root.
+  </p>
+
+  <a href="/cert.crt" class="download" download="iphone-streamer.crt">
+    Download Certificate
+    <small>Tap on the iPhone you want to trust</small>
+  </a>
+
+  <ol class="steps">
+    <li>
+      Tap <b>Download Certificate</b> above. Safari will say
+      <i>"This website is trying to download a configuration profile"</i> — tap <b>Allow</b>.
+    </li>
+    <li>
+      Open <b>Settings</b>. Near the top you'll see
+      <b>Profile Downloaded</b>. Tap it, then tap <b>Install</b> (top right) and enter your passcode.
+    </li>
+    <li>
+      iOS will warn the cert is unverified — tap <b>Install</b> again to confirm, then <b>Done</b>.
+    </li>
+    <li>
+      Go to <b>Settings → General → About → Certificate Trust Settings</b>.
+      Toggle <b>iphone-streamer.local</b> to <b>ON</b> under
+      <i>"Enable Full Trust For Root Certificates"</i>. Confirm.
+    </li>
+    <li>
+      Reopen <a href="/camera.html">/camera.html</a> — the WebSocket should connect cleanly.
+    </li>
+  </ol>
+
+  <div class="note">
+    <b>Why this is needed:</b> iOS 14–16 accept a self-signed cert for an <code>https://</code> page
+    once you tap "Visit anyway", but still reject the <em>same</em> cert for <code>wss://</code>
+    WebSocket connections. Installing it as a trusted root fixes both. You only do this once per device.
+  </div>
+
+  <div class="links">
+    <a href="/camera.html">Open Camera</a>
+    <a href="/viewer.html">Open Viewer</a>
+  </div>
+
+  <div class="fingerprint" id="fp-box" style="display:none;">
+    <b>Certificate Fingerprint</b>
+    <span id="fp">—</span>
+  </div>
+</main>
+
+<script>
+// Best-effort SHA-256 fingerprint display so the user can verify what they installed.
+// Fetches the PEM, strips header/footer, base64-decodes, and hashes the DER.
+(async () => {
+  try {
+    const res = await fetch('/cert.crt');
+    if (!res.ok) return;
+    const pem = await res.text();
+    const b64 = pem.replace(/-----BEGIN CERTIFICATE-----|-----END CERTIFICATE-----|\s+/g, '');
+    const der = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const hash = await crypto.subtle.digest('SHA-256', der);
+    const hex = Array.from(new Uint8Array(hash))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join(':')
+      .toUpperCase();
+    document.getElementById('fp').textContent = hex;
+    document.getElementById('fp-box').style.display = 'block';
+  } catch {}
+})();
+</script>
+
+</body>
+</html>

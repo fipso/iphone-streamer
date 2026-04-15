@@ -1,0 +1,15 @@
+{
+  "name": "iphone-stream-to-linux",
+  "version": "1.0.0",
+  "description": "Stream iPhone camera to Linux PC with remote zoom control via WebRTC",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "selfsigned": "^2.4.1",
+    "ws": "^8.16.0"
+  }
+}

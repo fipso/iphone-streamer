@@ -1,0 +1,1108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Camera — Streaming</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; overflow: hidden; background: #000; color: #fff; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+
+  #preview {
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+    object-fit: cover; transform: scaleX(-1);
+  }
+
+  #overlay {
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+    display: flex; flex-direction: column; justify-content: space-between;
+    pointer-events: none; z-index: 10;
+  }
+
+  .top-bar {
+    padding: 50px 20px 10px;
+    background: linear-gradient(to bottom, rgba(0,0,0,0.6), transparent);
+    pointer-events: auto;
+  }
+
+  .status {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 13px; font-weight: 600; letter-spacing: 0.5px;
+  }
+
+  .status-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: #ff3b30; animation: pulse 1.5s infinite;
+  }
+  .status-dot.connected { background: #30d158; }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+
+  .bottom-bar {
+    padding: 10px 20px 40px;
+    background: linear-gradient(to top, rgba(0,0,0,0.6), transparent);
+    pointer-events: auto;
+  }
+
+  .info-row {
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 12px; opacity: 0.8;
+  }
+
+  .zoom-level {
+    font-size: 24px; font-weight: 700; text-align: center;
+    margin: 10px 0; font-variant-numeric: tabular-nums;
+    text-shadow: 0 1px 4px rgba(0,0,0,0.5);
+  }
+
+  .lens-row {
+    display: flex; justify-content: center; gap: 12px; margin-top: 8px;
+  }
+
+  .lens-btn {
+    background: rgba(255,255,255,0.15); border: 1px solid rgba(255,255,255,0.3);
+    color: #fff; padding: 6px 14px; border-radius: 20px;
+    font-size: 13px; font-weight: 600; cursor: pointer;
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  }
+  .lens-btn.active {
+    background: rgba(255,204,0,0.9); color: #000;
+    border-color: rgba(255,204,0,1);
+  }
+
+  #start-screen {
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+    background: #000; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; z-index: 100;
+  }
+
+  #start-btn {
+    background: #fff; color: #000; border: none;
+    padding: 16px 40px; border-radius: 30px;
+    font-size: 18px; font-weight: 700; cursor: pointer;
+    letter-spacing: 0.5px;
+  }
+  #start-btn:active { transform: scale(0.95); }
+
+  .start-info { margin-top: 16px; font-size: 13px; opacity: 0.5; text-align: center; line-height: 1.6; }
+
+  #error-msg {
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%);
+    background: rgba(255,59,48,0.9); color: #fff; padding: 20px;
+    border-radius: 12px; max-width: 80%; text-align: center;
+    font-size: 14px; z-index: 200; display: none;
+  }
+
+  /* ── Debug / connection error modal ───────── */
+  #debug-modal {
+    position: fixed; left: 12px; right: 12px; bottom: 12px;
+    background: rgba(20,20,28,0.96); color: #fff;
+    border: 1px solid rgba(255,59,48,0.6);
+    border-radius: 12px; padding: 14px 16px;
+    font-family: -apple-system, Menlo, monospace;
+    font-size: 12px; line-height: 1.5;
+    z-index: 300; display: none;
+    max-height: 60vh; overflow-y: auto;
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    box-shadow: 0 10px 40px rgba(0,0,0,0.5);
+  }
+  #debug-modal h3 {
+    font-size: 13px; font-weight: 700; margin-bottom: 8px;
+    color: #ff6b60; letter-spacing: 0.3px;
+  }
+  #debug-modal .row {
+    display: flex; gap: 8px; padding: 2px 0;
+    border-bottom: 1px dashed rgba(255,255,255,0.08);
+  }
+  #debug-modal .row:last-child { border-bottom: none; }
+  #debug-modal .k {
+    color: #8888a0; flex: 0 0 88px; text-transform: uppercase;
+    font-size: 10px; letter-spacing: 0.5px; padding-top: 2px;
+  }
+  #debug-modal .v {
+    flex: 1; word-break: break-all; color: #fff;
+  }
+  #debug-modal .log {
+    margin-top: 8px; padding-top: 8px;
+    border-top: 1px solid rgba(255,255,255,0.1);
+    font-size: 11px; color: #bbb; max-height: 140px; overflow-y: auto;
+  }
+  #debug-modal .log .entry { padding: 1px 0; }
+  #debug-modal .log .entry.err { color: #ff8a80; }
+  #debug-modal .log .entry.ok  { color: #7ee787; }
+  #debug-modal button.close {
+    position: absolute; top: 8px; right: 10px;
+    background: transparent; border: none; color: #888;
+    font-size: 18px; cursor: pointer;
+  }
+
+  /* ── Settings button ───────────────────────── */
+  #settings-btn {
+    pointer-events: auto;
+    background: rgba(0,0,0,0.45);
+    border: 1px solid rgba(255,255,255,0.2);
+    color: #fff;
+    width: 40px; height: 40px; border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  }
+
+  /* ── Settings modal ───────────────────────── */
+  #settings-modal {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.78);
+    display: none; z-index: 400;
+    align-items: flex-end; justify-content: center;
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  }
+  #settings-modal.open { display: flex; }
+  #settings-modal .sheet {
+    background: #131318;
+    color: #e8e8ed;
+    width: 100%; max-width: 480px;
+    max-height: 92vh; overflow-y: auto;
+    border-radius: 18px 18px 0 0;
+    padding: 22px 20px 34px;
+    box-shadow: 0 -10px 40px rgba(0,0,0,0.6);
+    font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+  #settings-modal h2 {
+    font-size: 18px; font-weight: 700;
+    margin-bottom: 4px; letter-spacing: -0.2px;
+  }
+  #settings-modal .sub {
+    color: #8888a0; font-size: 12px; margin-bottom: 20px;
+  }
+  #settings-modal label {
+    display: block; font-size: 11px;
+    color: #8888a0; text-transform: uppercase;
+    letter-spacing: 1.5px; font-weight: 600;
+    margin: 18px 0 8px;
+  }
+  #settings-modal select {
+    width: 100%; appearance: none; -webkit-appearance: none;
+    background: #1a1a22;
+    border: 1px solid #2a2a35;
+    color: #fff;
+    padding: 12px 14px;
+    border-radius: 10px;
+    font-size: 15px; font-family: inherit;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'><path fill='none' stroke='%238888a0' stroke-width='2' d='M1 1l5 5 5-5'/></svg>");
+    background-repeat: no-repeat;
+    background-position: right 14px center;
+  }
+  #settings-modal .codec-list {
+    background: #1a1a22;
+    border: 1px solid #2a2a35;
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-family: ui-monospace, Menlo, monospace;
+    font-size: 12px;
+    color: #7ee787;
+    min-height: 40px;
+  }
+  #settings-modal .codec-list .missing { color: #8888a0; }
+  #settings-modal .actions {
+    display: flex; gap: 10px; margin-top: 28px;
+  }
+  #settings-modal button.btn {
+    flex: 1;
+    padding: 14px;
+    border-radius: 12px;
+    border: none;
+    font-size: 15px; font-weight: 700;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  #settings-modal .btn.primary {
+    background: #ffcc00; color: #000;
+  }
+  #settings-modal .btn.secondary {
+    background: #1a1a22;
+    color: #e8e8ed;
+    border: 1px solid #2a2a35;
+  }
+  #settings-modal .note {
+    margin-top: 14px; font-size: 11px; color: #8888a0;
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+
+<div id="start-screen">
+  <button id="start-btn">Start Camera</button>
+  <div class="start-info">
+    Grant camera access when prompted.<br>
+    Keep this page open while streaming.
+  </div>
+</div>
+
+<video id="preview" autoplay playsinline muted></video>
+
+<div id="overlay" style="display:none;">
+  <div class="top-bar" style="display:flex; justify-content:space-between; align-items:center;">
+    <div class="status">
+      <div class="status-dot" id="status-dot"></div>
+      <span id="status-text">Waiting for viewer…</span>
+    </div>
+    <button id="settings-btn" aria-label="Settings">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="3"/>
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+      </svg>
+    </button>
+  </div>
+  <div class="bottom-bar">
+    <div class="zoom-level" id="zoom-display">1.0×</div>
+    <div class="info-row">
+      <span id="res-info">—</span>
+      <span id="fps-info">—</span>
+    </div>
+    <div class="lens-row" id="lens-row"></div>
+  </div>
+</div>
+
+<div id="error-msg"></div>
+
+<div id="debug-modal">
+  <button class="close" id="debug-close">×</button>
+  <h3>Connection Diagnostics</h3>
+  <div class="row"><div class="k">URL</div><div class="v" id="dbg-url">—</div></div>
+  <div class="row"><div class="k">State</div><div class="v" id="dbg-state">—</div></div>
+  <div class="row"><div class="k">Attempt</div><div class="v" id="dbg-attempts">0</div></div>
+  <div class="row"><div class="k">Close</div><div class="v" id="dbg-close">—</div></div>
+  <div class="row"><div class="k">Error</div><div class="v" id="dbg-error">—</div></div>
+  <div class="row"><div class="k">UA</div><div class="v" id="dbg-ua">—</div></div>
+  <div class="log" id="dbg-log"></div>
+</div>
+
+<div id="settings-modal">
+  <div class="sheet">
+    <h2>Camera Settings</h2>
+    <div class="sub">Saved locally. Changes reload the page.</div>
+
+    <label>Codec Preference</label>
+    <select id="s-codec">
+      <option value="h264">H.264 (hardware on iPhone)</option>
+      <option value="vp8">VP8 (software, max compatibility)</option>
+      <option value="vp9">VP9 (software)</option>
+      <option value="h265">H.265 / HEVC (iOS 15.4+ Safari only)</option>
+    </select>
+
+    <label>Resolution</label>
+    <select id="s-resolution">
+      <option value="3840x2160">4K — 3840 × 2160</option>
+      <option value="2560x1440">1440p — 2560 × 1440</option>
+      <option value="1920x1080">1080p — 1920 × 1080</option>
+      <option value="1280x720">720p — 1280 × 720</option>
+      <option value="854x480">480p — 854 × 480</option>
+    </select>
+
+    <label>Frame Rate</label>
+    <select id="s-fps">
+      <option value="60">60 fps</option>
+      <option value="30">30 fps</option>
+      <option value="24">24 fps</option>
+      <option value="15">15 fps</option>
+    </select>
+
+    <label>Max Bitrate</label>
+    <select id="s-bitrate">
+      <option value="40000000">40 Mb/s</option>
+      <option value="25000000">25 Mb/s</option>
+      <option value="15000000">15 Mb/s</option>
+      <option value="8000000">8 Mb/s</option>
+      <option value="4000000">4 Mb/s</option>
+    </select>
+
+    <label>Available Send Codecs (detected)</label>
+    <div class="codec-list" id="s-available">—</div>
+
+    <div class="actions">
+      <button class="btn secondary" id="s-cancel">Cancel</button>
+      <button class="btn primary" id="s-save">Save &amp; Reload</button>
+    </div>
+    <div class="note">Preferences are a hint — the other peer must also support the codec.</div>
+  </div>
+</div>
+
+<script>
+const preview = document.getElementById('preview');
+const overlay = document.getElementById('overlay');
+const startScreen = document.getElementById('start-screen');
+const statusDot = document.getElementById('status-dot');
+const statusText = document.getElementById('status-text');
+const zoomDisplay = document.getElementById('zoom-display');
+const resInfo = document.getElementById('res-info');
+const fpsInfo = document.getElementById('fps-info');
+const lensRow = document.getElementById('lens-row');
+const errorMsg = document.getElementById('error-msg');
+
+let ws, pc, stream, videoTrack, wsKeepaliveTimer, camStatsTimer;
+let wsAttempts = 0;
+
+// ── Settings (persisted in localStorage) ──────────────────
+const SETTINGS_KEY = 'iphone-streamer.settings.v1';
+const DEFAULT_SETTINGS = {
+  codec: 'h264',
+  width: 3840,
+  height: 2160,
+  fps: 60,
+  bitrate: 25_000_000,
+};
+
+function loadSettings() {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return { ...DEFAULT_SETTINGS };
+    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+function saveSettings(s) {
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(s)); } catch {}
+}
+const SETTINGS = loadSettings();
+
+// ── Connection diagnostics modal ──────────────────────────
+const dbg = {
+  modal: document.getElementById('debug-modal'),
+  url: document.getElementById('dbg-url'),
+  state: document.getElementById('dbg-state'),
+  attempts: document.getElementById('dbg-attempts'),
+  close: document.getElementById('dbg-close'),
+  error: document.getElementById('dbg-error'),
+  ua: document.getElementById('dbg-ua'),
+  log: document.getElementById('dbg-log'),
+};
+dbg.ua.textContent = navigator.userAgent;
+document.getElementById('debug-close').onclick = () => { dbg.modal.style.display = 'none'; };
+
+function dbgShow() { dbg.modal.style.display = 'block'; }
+function dbgLog(text, cls = '') {
+  const div = document.createElement('div');
+  div.className = 'entry ' + cls;
+  const t = new Date().toLocaleTimeString();
+  div.textContent = `[${t}] ${text}`;
+  dbg.log.prepend(div);
+  while (dbg.log.childElementCount > 40) dbg.log.removeChild(dbg.log.lastChild);
+}
+
+const WS_CLOSE_CODES = {
+  1000: 'normal',
+  1001: 'going away',
+  1002: 'protocol error',
+  1003: 'unsupported data',
+  1005: 'no status (abnormal)',
+  1006: 'abnormal closure (TLS/network reset — likely cert rejected)',
+  1007: 'invalid payload',
+  1008: 'policy violation',
+  1009: 'message too big',
+  1010: 'extension required',
+  1011: 'internal server error',
+  1015: 'TLS handshake failure',
+};
+let currentZoom = 1;
+let zoomMin = 1, zoomMax = 1, zoomStep = 0.1;
+let hasNativeZoom = false;
+let availableLenses = [];
+
+// ── Camera Setup ──────────────────────────────────────────
+
+async function startCamera(facingMode, idealZoom) {
+  const constraints = {
+    video: {
+      facingMode: { ideal: facingMode || 'environment' },
+      width: { ideal: SETTINGS.width },
+      height: { ideal: SETTINGS.height },
+      frameRate: { ideal: SETTINGS.fps },
+    },
+    audio: false
+  };
+
+  try {
+    if (stream) {
+      stream.getTracks().forEach(t => t.stop());
+    }
+
+    stream = await navigator.mediaDevices.getUserMedia(constraints);
+    videoTrack = stream.getVideoTracks()[0];
+    preview.srcObject = stream;
+
+    // Check zoom capabilities
+    await checkZoomCapabilities();
+
+    // Apply initial zoom if requested
+    if (idealZoom && hasNativeZoom) {
+      await applyZoom(idealZoom);
+    }
+
+    // Update resolution display
+    const settings = videoTrack.getSettings();
+    resInfo.textContent = `${settings.width}×${settings.height}`;
+    fpsInfo.textContent = `${settings.frameRate || '?'} fps`;
+
+    // Replace track in peer connection if active
+    if (pc) {
+      const senders = pc.getSenders();
+      const videoSender = senders.find(s => s.track && s.track.kind === 'video');
+      if (videoSender) {
+        await videoSender.replaceTrack(videoTrack);
+        optimizeBitrate(videoSender);
+      }
+    }
+
+    // Detect available lenses
+    await detectLenses();
+
+    return true;
+  } catch (err) {
+    showError(`Camera error: ${err.message}`);
+    return false;
+  }
+}
+
+async function checkZoomCapabilities() {
+  if (!videoTrack) return;
+
+  try {
+    const capabilities = videoTrack.getCapabilities();
+    if (capabilities.zoom) {
+      hasNativeZoom = true;
+      zoomMin = capabilities.zoom.min;
+      zoomMax = capabilities.zoom.max;
+      zoomStep = capabilities.zoom.step || 0.1;
+      currentZoom = videoTrack.getSettings().zoom || zoomMin;
+
+      sendToWs({
+        type: 'zoom-info',
+        min: zoomMin,
+        max: zoomMax,
+        step: zoomStep,
+        current: currentZoom,
+        native: true
+      });
+    } else {
+      hasNativeZoom = false;
+      zoomMin = 1; zoomMax = 10; zoomStep = 0.1;
+      currentZoom = 1;
+      sendToWs({
+        type: 'zoom-info',
+        min: 1, max: 10, step: 0.1, current: 1,
+        native: false,
+        note: 'No native zoom — using digital zoom via lens switching'
+      });
+    }
+
+    updateZoomDisplay();
+  } catch (e) {
+    console.warn('Zoom check failed:', e);
+  }
+}
+
+async function applyZoom(level) {
+  if (!videoTrack) return;
+
+  level = Math.max(zoomMin, Math.min(zoomMax, level));
+  currentZoom = level;
+
+  if (hasNativeZoom) {
+    try {
+      await videoTrack.applyConstraints({
+        advanced: [{ zoom: level }]
+      });
+    } catch (e) {
+      console.warn('Zoom apply failed:', e);
+    }
+  }
+
+  updateZoomDisplay();
+  sendToWs({ type: 'zoom-info', current: currentZoom, native: hasNativeZoom });
+}
+
+function updateZoomDisplay() {
+  zoomDisplay.textContent = `${currentZoom.toFixed(1)}×`;
+}
+
+// ── Lens Detection & Switching ────────────────────────────
+
+async function detectLenses() {
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const cameras = devices.filter(d => d.kind === 'videoinput');
+
+    availableLenses = cameras.map((cam, i) => ({
+      deviceId: cam.deviceId,
+      label: cam.label || `Camera ${i + 1}`,
+      index: i
+    }));
+
+    // Build lens buttons
+    lensRow.innerHTML = '';
+    if (availableLenses.length > 1) {
+      // Typical iPhone: ultra-wide (0.5×), wide (1×), telephoto (2× or 3×)
+      const labels = ['0.5×', '1×', '2×', '3×', '5×'];
+      availableLenses.forEach((lens, i) => {
+        const btn = document.createElement('button');
+        btn.className = 'lens-btn' + (i === 0 ? '' : i === 1 ? ' active' : '');
+        btn.textContent = labels[i] || `${i}`;
+        btn.onclick = () => switchLens(lens.deviceId, i);
+        lensRow.appendChild(btn);
+      });
+    }
+
+    sendToWs({
+      type: 'camera-settings',
+      lenses: availableLenses.map((l, i) => ({
+        index: i,
+        label: l.label
+      })),
+      count: availableLenses.length
+    });
+  } catch (e) {
+    console.warn('Lens detection failed:', e);
+  }
+}
+
+async function switchLens(deviceId, index) {
+  const constraints = {
+    video: {
+      deviceId: { exact: deviceId },
+      width: { ideal: SETTINGS.width },
+      height: { ideal: SETTINGS.height },
+      frameRate: { ideal: SETTINGS.fps },
+    },
+    audio: false
+  };
+
+  try {
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    stream = await navigator.mediaDevices.getUserMedia(constraints);
+    videoTrack = stream.getVideoTracks()[0];
+    preview.srcObject = stream;
+
+    await checkZoomCapabilities();
+
+    const settings = videoTrack.getSettings();
+    resInfo.textContent = `${settings.width}×${settings.height}`;
+    fpsInfo.textContent = `${settings.frameRate || '?'} fps`;
+
+    // Update active lens button
+    document.querySelectorAll('.lens-btn').forEach((btn, i) => {
+      btn.classList.toggle('active', i === index);
+    });
+
+    // Replace track in peer connection
+    if (pc) {
+      const senders = pc.getSenders();
+      const videoSender = senders.find(s => s.track && s.track.kind === 'video');
+      if (videoSender) {
+        await videoSender.replaceTrack(videoTrack);
+        optimizeBitrate(videoSender);
+      }
+    }
+  } catch (err) {
+    showError(`Lens switch failed: ${err.message}`);
+  }
+}
+
+// ── WebRTC ────────────────────────────────────────────────
+
+function createPeerConnection() {
+  pc = new RTCPeerConnection({
+    iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
+  });
+
+  pc.onicecandidate = (e) => {
+    if (e.candidate) {
+      // Parse & log the candidate so we can see exactly what iOS is emitting.
+      const c = e.candidate;
+      const parts = (c.candidate || '').split(' ');
+      // candidate:<foundation> 1 <proto> <priority> <ip> <port> typ <type> ...
+      const type = parts[7] || '?';
+      const addr = parts[4] || '?';
+      const proto = (parts[2] || '').toLowerCase();
+      const isMdns = /\.local$/i.test(addr);
+      dbgLog(`local ice: ${type} ${proto} ${addr}${isMdns ? ' ⚠ mDNS' : ''}`, isMdns ? 'err' : 'ok');
+      dbgShow();
+      sendToWs({ type: 'ice-candidate', candidate: c });
+    } else {
+      dbgLog('local ice gathering complete');
+    }
+  };
+
+  pc.oniceconnectionstatechange = async () => {
+    dbgLog(`iceConnectionState: ${pc.iceConnectionState}`,
+      pc.iceConnectionState === 'failed' ? 'err' : '');
+    if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
+      startCameraStats();
+    }
+  };
+
+  pc.onconnectionstatechange = () => {
+    console.log('Connection state:', pc.connectionState);
+    dbgLog(`connectionState: ${pc.connectionState}`,
+      pc.connectionState === 'failed' ? 'err' : 'ok');
+    if (pc.connectionState === 'connected') {
+      statusDot.classList.add('connected');
+      statusText.textContent = 'Streaming';
+      // Apply bitrate cap AFTER negotiation — doing it before on iOS Safari
+      // can leave the sender in a broken state where no frames ever encode.
+      const videoSender = pc.getSenders().find((s) => s.track && s.track.kind === 'video');
+      optimizeBitrate(videoSender);
+    } else if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed') {
+      statusDot.classList.remove('connected');
+      statusText.textContent = 'Disconnected';
+    }
+  };
+
+  // Add video track — NO parameter tweaks before negotiation. We learned
+  // that calling sender.setParameters() pre-negotiation on iOS Safari can
+  // leave the sender in a state where framesEncoded stays at 0 forever.
+  // Bitrate is now tuned later, once connectionState === 'connected'.
+  if (stream) {
+    stream.getTracks().forEach((track) => {
+      pc.addTrack(track, stream);
+    });
+  }
+
+  // Codec preference ordering. Default: H.264 first (hardware on all iPhones,
+  // handles 4K60 natively). VP8 as software fallback. Override via URL:
+  //   ?codec=vp8   — force VP8 first (useful if H.264 hardware glitches)
+  //   ?codec=h265  — prefer HEVC first (iOS 15.4+ Safari only, won't work on Chrome)
+  applyCodecPreferences(pc);
+}
+
+function applyCodecPreferences(pc) {
+  if (!window.RTCRtpSender || !RTCRtpSender.getCapabilities) return;
+  const caps = RTCRtpSender.getCapabilities('video');
+  if (!caps || !caps.codecs) return;
+
+  // Log every codec iOS is willing to send so we know what's on offer.
+  const list = caps.codecs
+    .filter((c) => !['video/rtx', 'video/red', 'video/ulpfec'].includes(c.mimeType))
+    .map((c) => c.mimeType.replace('video/', ''))
+    .join(', ');
+  dbgLog(`available send codecs: ${list || '(none)'}`);
+
+  const pref = (SETTINGS.codec || 'h264').toLowerCase();
+
+  const byMime = (mime) => caps.codecs.filter((c) => c.mimeType.toLowerCase() === mime.toLowerCase());
+  const aux = caps.codecs.filter((c) =>
+    c.mimeType === 'video/rtx' || c.mimeType === 'video/red' || c.mimeType === 'video/ulpfec'
+  );
+
+  const vp8 = byMime('video/VP8');
+  const vp9 = byMime('video/VP9');
+  const h264 = byMime('video/H264');
+  const h265 = byMime('video/H265'); // iOS 15.4+ may expose this
+  const av1 = byMime('video/AV1');
+
+  let ordered;
+  switch (pref) {
+    case 'vp8':
+      ordered = [...vp8, ...h264, ...vp9, ...h265, ...av1];
+      break;
+    case 'h265':
+    case 'hevc':
+      ordered = [...h265, ...h264, ...vp8, ...vp9, ...av1];
+      break;
+    case 'h264':
+    default:
+      ordered = [...h264, ...vp8, ...vp9, ...h265, ...av1];
+      break;
+  }
+  const preferred = [...ordered, ...aux];
+  if (preferred.length === 0) {
+    dbgLog('no usable codecs in capabilities', 'err');
+    return;
+  }
+  dbgLog(`codec pref=${pref} order: ${ordered.map((c) => c.mimeType.replace('video/', '')).join(',')}`);
+
+  pc.getTransceivers().forEach((tr) => {
+    if (tr.sender && tr.sender.track && tr.sender.track.kind === 'video') {
+      try {
+        tr.setCodecPreferences(preferred);
+      } catch (e) {
+        dbgLog(`setCodecPreferences failed: ${e.message}`, 'err');
+      }
+    }
+  });
+}
+
+function startCameraStats() {
+  clearInterval(camStatsTimer);
+  let lastBytes = 0;
+  let lastTime = 0;
+
+  camStatsTimer = setInterval(async () => {
+    if (!pc) return;
+    const reports = await pc.getStats();
+    let out = null;
+    let mediaSource = null;
+    let pair = null;
+    let localCand = null;
+    let remoteCand = null;
+
+    reports.forEach((r) => {
+      if (r.type === 'outbound-rtp' && r.kind === 'video') out = r;
+      if (r.type === 'media-source' && r.kind === 'video') mediaSource = r;
+      if (r.type === 'candidate-pair' && (r.selected || r.nominated) && r.state === 'succeeded') pair = r;
+    });
+    if (pair) {
+      localCand = reports.get(pair.localCandidateId);
+      remoteCand = reports.get(pair.remoteCandidateId);
+    }
+
+    // Write onto the debug modal.
+    const fmt = (v) => (v === undefined || v === null ? '—' : v);
+    const lines = [];
+
+    // Sender/track state — tells us if the source is even alive.
+    const sender = pc.getSenders().find((s) => s.track && s.track.kind === 'video');
+    if (sender && sender.track) {
+      lines.push(`track: state=${sender.track.readyState} enabled=${sender.track.enabled} muted=${sender.track.muted}`);
+    }
+
+    // Media source: frames produced by the capture device BEFORE encoding.
+    // If this is > 0 but framesEncoded is 0, the encoder is the bottleneck.
+    if (mediaSource) {
+      lines.push(`source: ${fmt(mediaSource.frames)}fr ${fmt(mediaSource.framesPerSecond)}fps ${fmt(mediaSource.width)}x${fmt(mediaSource.height)}`);
+    }
+
+    lines.push(`outbound: bytesSent=${fmt(out?.bytesSent)} framesEncoded=${fmt(out?.framesEncoded)} framesSent=${fmt(out?.framesSent)} packetsSent=${fmt(out?.packetsSent)}`);
+    if (out?.qualityLimitationReason) lines.push(`qualityLimitation=${out.qualityLimitationReason}`);
+    if (out?.encoderImplementation) lines.push(`encoder=${out.encoderImplementation}`);
+
+    // Transceiver direction — if something negotiated it to 'recvonly' we'd never encode.
+    const tr = pc.getTransceivers().find((t) => t.sender === sender);
+    if (tr) {
+      lines.push(`direction cur=${tr.currentDirection} want=${tr.direction}`);
+    }
+
+    const now = Date.now();
+    const bytes = out?.bytesSent || 0;
+    if (lastTime > 0 && out) {
+      const bps = ((bytes - lastBytes) * 8) / ((now - lastTime) / 1000);
+      lines.push(`send rate=${(bps / 1_000_000).toFixed(2)} Mb/s`);
+    }
+    lastBytes = bytes;
+    lastTime = now;
+
+    if (pair) {
+      lines.push(`pair: ${localCand?.address}:${localCand?.port} → ${remoteCand?.address}:${remoteCand?.port}`);
+      lines.push(`rtt=${pair.currentRoundTripTime}s reqSent=${pair.requestsSent} respRecv=${pair.responsesReceived}`);
+    }
+
+    // Replace any previous stats block in the log.
+    const cls = (out?.bytesSent || 0) > 0 ? 'ok' : 'err';
+    dbgLog(lines.join(' | '), cls);
+  }, 1500);
+}
+
+function forceH264ConstrainedBaseline(pc) {
+  if (!window.RTCRtpSender || !RTCRtpSender.getCapabilities) return;
+  const caps = RTCRtpSender.getCapabilities('video');
+  if (!caps || !caps.codecs) return;
+
+  // H.264 profile-level-id byte 1 is the profile: 0x42 = Baseline.
+  // With profile_iop bit set (0xe0) this is "Constrained Baseline" — the
+  // most widely decodable H.264 flavor.
+  const isCB = (c) => {
+    if (c.mimeType !== 'video/H264') return false;
+    const line = (c.sdpFmtpLine || '').toLowerCase();
+    const m = line.match(/profile-level-id=([0-9a-f]{6})/);
+    if (!m) return false;
+    const profile = m[1].slice(0, 2);
+    return profile === '42'; // baseline / constrained baseline
+  };
+
+  const cb = caps.codecs.filter(isCB);
+  const otherH264 = caps.codecs.filter((c) => c.mimeType === 'video/H264' && !isCB(c));
+  const nonVideoAux = caps.codecs.filter((c) =>
+    c.mimeType === 'video/rtx' || c.mimeType === 'video/red' || c.mimeType === 'video/ulpfec'
+  );
+
+  // Order: Constrained Baseline first, then any other H.264, then aux.
+  // We deliberately drop VP8/VP9/AV1 so the peer can't pick them.
+  const preferred = [...cb, ...otherH264, ...nonVideoAux];
+  if (preferred.length === 0) return;
+
+  pc.getTransceivers().forEach((tr) => {
+    if (tr.sender && tr.sender.track && tr.sender.track.kind === 'video') {
+      try {
+        tr.setCodecPreferences(preferred);
+      } catch (e) {
+        console.warn('setCodecPreferences failed', e);
+      }
+    }
+  });
+}
+
+function optimizeBitrate(sender) {
+  if (!sender) return;
+  const params = sender.getParameters();
+  if (!params.encodings || params.encodings.length === 0) {
+    params.encodings = [{}];
+  }
+  params.encodings[0].maxBitrate = SETTINGS.bitrate;
+  params.encodings[0].maxFramerate = SETTINGS.fps;
+  delete params.encodings[0].scaleResolutionDownBy;
+  sender.setParameters(params).catch(e => console.warn('Bitrate set failed:', e));
+}
+
+async function createOffer() {
+  createPeerConnection();
+  const offer = await pc.createOffer();
+  await pc.setLocalDescription(offer);
+
+  // Log the offer's video m-line so we can confirm what was actually offered.
+  const mLine = (offer.sdp || '').split('\r\n').find((l) => l.startsWith('m=video'));
+  if (mLine) dbgLog(`offer ${mLine}`);
+  const dirLine = ((offer.sdp || '').match(/m=video[\s\S]*?(a=(sendrecv|sendonly|recvonly|inactive))/) || [])[1];
+  if (dirLine) dbgLog(`offer video ${dirLine}`);
+
+  sendToWs({ type: 'offer', sdp: offer });
+}
+
+async function handleAnswer(sdp) {
+  await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+
+  // Log the codecs/fmtps the viewer actually agreed to in the answer.
+  // This tells us what H.264 profile-level-id (or VP8/VP9) was negotiated.
+  const lines = (sdp.sdp || '').split('\r\n');
+  let inVideo = false;
+  for (const l of lines) {
+    if (l.startsWith('m=video')) { inVideo = true; continue; }
+    if (l.startsWith('m=')) inVideo = false;
+    if (!inVideo) continue;
+    if (l.startsWith('a=rtpmap:') && /(H264|VP8|VP9|AV1)/i.test(l)) {
+      dbgLog(`answer ${l}`);
+    }
+    if (l.startsWith('a=fmtp:') && /profile-level-id/i.test(l)) {
+      dbgLog(`answer ${l}`);
+    }
+  }
+}
+
+async function handleIceCandidate(candidate) {
+  if (pc) {
+    // Log what the viewer offered so we can see both sides of the ICE exchange.
+    if (candidate && candidate.candidate) {
+      const parts = candidate.candidate.split(' ');
+      const type = parts[7] || '?';
+      const addr = parts[4] || '?';
+      const proto = (parts[2] || '').toLowerCase();
+      dbgLog(`remote ice: ${type} ${proto} ${addr}`);
+      dbgShow();
+    }
+    await pc.addIceCandidate(new RTCIceCandidate(candidate));
+  }
+}
+
+// ── WebSocket ─────────────────────────────────────────────
+
+function connectWs() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  const url = `${proto}://${location.host}`;
+  wsAttempts += 1;
+
+  dbg.url.textContent = url;
+  dbg.attempts.textContent = String(wsAttempts);
+  dbg.state.textContent = 'connecting…';
+  dbgLog(`connect attempt #${wsAttempts} → ${url}`);
+
+  try {
+    ws = new WebSocket(url);
+  } catch (err) {
+    dbg.error.textContent = `constructor threw: ${err && err.message || err}`;
+    dbgLog(`constructor threw: ${err && err.message || err}`, 'err');
+    dbgShow();
+    setTimeout(connectWs, 2000);
+    return;
+  }
+
+  ws.onopen = () => {
+    dbg.state.textContent = 'open';
+    dbg.error.textContent = '—';
+    dbg.close.textContent = '—';
+    dbgLog('socket open', 'ok');
+
+    sendToWs({ type: 'register', role: 'camera' });
+    statusText.textContent = 'Waiting for viewer…';
+
+    // App-level keepalive: iOS Safari / carrier NAT drop idle sockets.
+    // Sending a cheap message every 20s keeps them open and proves liveness.
+    clearInterval(wsKeepaliveTimer);
+    wsKeepaliveTimer = setInterval(() => {
+      sendToWs({ type: 'ping', t: Date.now() });
+    }, 20_000);
+  };
+
+  ws.onmessage = async (e) => {
+    const msg = JSON.parse(e.data);
+
+    switch (msg.type) {
+      case 'peer-joined':
+        if (msg.role === 'viewer') {
+          statusText.textContent = 'Viewer connected, starting stream…';
+          await createOffer();
+        }
+        break;
+
+      case 'answer':
+        await handleAnswer(msg.sdp);
+        break;
+
+      case 'ice-candidate':
+        await handleIceCandidate(msg.candidate);
+        break;
+
+      case 'zoom':
+        await applyZoom(msg.level);
+        break;
+
+      case 'switch-lens':
+        if (msg.index >= 0 && msg.index < availableLenses.length) {
+          await switchLens(availableLenses[msg.index].deviceId, msg.index);
+        }
+        break;
+    }
+  };
+
+  ws.onclose = (ev) => {
+    clearInterval(wsKeepaliveTimer);
+    clearInterval(camStatsTimer);
+    statusDot.classList.remove('connected');
+    statusText.textContent = 'Server disconnected. Reconnecting…';
+
+    const codeMeaning = WS_CLOSE_CODES[ev.code] || 'unknown';
+    const reason = ev.reason && ev.reason.length ? ev.reason : '(no reason)';
+    dbg.state.textContent = 'closed';
+    dbg.close.textContent = `${ev.code} ${codeMeaning} · wasClean=${ev.wasClean} · ${reason}`;
+    dbgLog(`close code=${ev.code} (${codeMeaning}) clean=${ev.wasClean} reason=${reason}`, 'err');
+    dbgShow();
+
+    setTimeout(connectWs, 2000);
+  };
+
+  ws.onerror = (ev) => {
+    // Browsers hide actual error text for security. We log what we have.
+    const detail = (ev && ev.message) ? ev.message : 'generic socket error (no detail — usually TLS reject or unreachable host)';
+    dbg.error.textContent = detail;
+    dbgLog(`error: ${detail}`, 'err');
+    dbgShow();
+    try { ws.close(); } catch {}
+  };
+}
+
+function sendToWs(msg) {
+  if (ws && ws.readyState === 1) {
+    ws.send(JSON.stringify(msg));
+  }
+}
+
+// ── Error handling ────────────────────────────────────────
+
+function showError(text) {
+  errorMsg.textContent = text;
+  errorMsg.style.display = 'block';
+  setTimeout(() => { errorMsg.style.display = 'none'; }, 5000);
+}
+
+// ── Startup ───────────────────────────────────────────────
+
+document.getElementById('start-btn').onclick = async () => {
+  const ok = await startCamera('environment');
+  if (ok) {
+    startScreen.style.display = 'none';
+    overlay.style.display = 'flex';
+    connectWs();
+  }
+};
+
+// Prevent sleep
+let wakeLock = null;
+async function requestWakeLock() {
+  try {
+    wakeLock = await navigator.wakeLock.request('screen');
+  } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') requestWakeLock();
+});
+requestWakeLock();
+
+// ── Settings modal wiring ─────────────────────────────────
+const settingsModal = document.getElementById('settings-modal');
+const sCodec = document.getElementById('s-codec');
+const sRes = document.getElementById('s-resolution');
+const sFps = document.getElementById('s-fps');
+const sBitrate = document.getElementById('s-bitrate');
+const sAvailable = document.getElementById('s-available');
+
+function openSettings() {
+  sCodec.value = SETTINGS.codec;
+  sRes.value = `${SETTINGS.width}x${SETTINGS.height}`;
+  sFps.value = String(SETTINGS.fps);
+  sBitrate.value = String(SETTINGS.bitrate);
+
+  // Detect codecs the browser is willing to SEND right now.
+  let list = '—';
+  try {
+    const caps = RTCRtpSender.getCapabilities && RTCRtpSender.getCapabilities('video');
+    if (caps && caps.codecs) {
+      const uniq = Array.from(new Set(
+        caps.codecs
+          .map((c) => c.mimeType.replace('video/', ''))
+          .filter((m) => !['rtx', 'red', 'ulpfec'].includes(m.toLowerCase()))
+      ));
+      const highlight = (name) => {
+        const have = uniq.some((m) => m.toLowerCase() === name.toLowerCase());
+        return have
+          ? `<span>✓ ${name}</span>`
+          : `<span class="missing">✗ ${name}</span>`;
+      };
+      list = ['H264', 'VP8', 'VP9', 'H265', 'AV1'].map(highlight).join(' &nbsp; ');
+      const extras = uniq.filter(
+        (m) => !['H264', 'VP8', 'VP9', 'H265', 'AV1'].some((k) => k.toLowerCase() === m.toLowerCase())
+      );
+      if (extras.length) list += `<br>+ ${extras.join(', ')}`;
+    }
+  } catch {}
+  sAvailable.innerHTML = list;
+
+  settingsModal.classList.add('open');
+}
+
+function closeSettings() {
+  settingsModal.classList.remove('open');
+}
+
+document.getElementById('settings-btn').onclick = openSettings;
+document.getElementById('s-cancel').onclick = closeSettings;
+settingsModal.onclick = (e) => { if (e.target === settingsModal) closeSettings(); };
+
+document.getElementById('s-save').onclick = () => {
+  const [w, h] = sRes.value.split('x').map(Number);
+  const next = {
+    codec: sCodec.value,
+    width: w,
+    height: h,
+    fps: parseInt(sFps.value, 10),
+    bitrate: parseInt(sBitrate.value, 10),
+  };
+  saveSettings(next);
+  location.reload();
+};
+</script>
+</body>
+</html>
